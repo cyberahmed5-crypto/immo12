@@ -14,7 +14,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { insertOtaIntegrationSchema } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, RefreshCw, Settings, CheckCircle, AlertTriangle, Clock, Home, Bed, Globe, MessageSquare } from "lucide-react";
+import { Plus, RefreshCw, Settings, CheckCircle, AlertTriangle, Clock, Home, Bed, Globe, MessageSquare, Download, Building2, Eye } from "lucide-react";
 import { format } from "date-fns";
 import type { OtaIntegration, Property } from "@shared/schema";
 
@@ -56,6 +56,7 @@ const platforms = [
 export default function Integrations() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedPlatform, setSelectedPlatform] = useState<string>("");
+  const [showHotelRunnerRooms, setShowHotelRunnerRooms] = useState(false);
   const { toast } = useToast();
 
   const { data: integrations = [], isLoading } = useQuery<OtaIntegration[]>({
@@ -120,6 +121,29 @@ export default function Integrations() {
     onError: (error: any) => {
       toast({
         title: "Sync failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const { data: hotelRunnerRooms = [], isLoading: isLoadingRooms } = useQuery({
+    queryKey: ["/api/hotelrunner/rooms"],
+    enabled: showHotelRunnerRooms,
+  });
+
+  const importPropertiesMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/hotelrunner/import-properties", {}),
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/properties"] });
+      toast({ 
+        title: `Import completed!`,
+        description: `Imported ${data.imported} properties, skipped ${data.skipped} existing ones`,
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Import failed",
         description: error.message,
         variant: "destructive",
       });
@@ -256,7 +280,7 @@ export default function Integrations() {
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>Property</FormLabel>
-                        <Select onValueChange={(value) => field.onChange(parseInt(value))} defaultValue={field.value?.toString()}>
+                        <Select onValueChange={(value) => field.onChange(parseInt(value))} defaultValue={field.value?.toString() ?? undefined}>
                           <FormControl>
                             <SelectTrigger>
                               <SelectValue placeholder="Select property" />
@@ -307,6 +331,7 @@ export default function Integrations() {
       <Tabs defaultValue="overview" className="space-y-6">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="hotelrunner">HotelRunner</TabsTrigger>
           <TabsTrigger value="airbnb">Airbnb</TabsTrigger>
           <TabsTrigger value="booking_com">Booking.com</TabsTrigger>
           <TabsTrigger value="vrbo">VRBO</TabsTrigger>
@@ -385,8 +410,8 @@ export default function Integrations() {
                         
                         <div className="flex items-center space-x-4">
                           <div className="text-right">
-                            <Badge className={getStatusColor(integration.isActive, integration.lastSyncAt || undefined)}>
-                              {getStatusText(integration.isActive, integration.lastSyncAt || undefined)}
+                            <Badge className={getStatusColor(integration.isActive ?? false, integration.lastSyncAt || undefined)}>
+                              {getStatusText(integration.isActive ?? false, integration.lastSyncAt || undefined)}
                             </Badge>
                             {integration.lastSyncAt && (
                               <p className="text-xs text-gray-500 mt-1">
@@ -397,7 +422,7 @@ export default function Integrations() {
                           
                           <div className="flex items-center space-x-2">
                             <Switch
-                              checked={integration.isActive}
+                              checked={integration.isActive ?? false}
                               onCheckedChange={(checked) => 
                                 toggleIntegrationMutation.mutate({
                                   id: integration.id,
@@ -406,7 +431,7 @@ export default function Integrations() {
                               }
                             />
                             
-                            {integration.isActive && (
+                            {(integration.isActive ?? false) && (
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -430,6 +455,82 @@ export default function Integrations() {
                     <Globe className="h-12 w-12 text-gray-400 mx-auto mb-4" />
                     <h3 className="text-lg font-medium text-gray-900 mb-2">No integrations configured</h3>
                     <p className="text-gray-500">Connect your properties to OTA platforms to start syncing.</p>
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="hotelrunner" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center space-x-2">
+                <Building2 className="h-5 w-5" />
+                <span>HotelRunner Integration</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-col space-y-4">
+                <div className="flex space-x-4">
+                  <Button
+                    onClick={() => setShowHotelRunnerRooms(!showHotelRunnerRooms)}
+                    variant="outline"
+                    data-testid="button-view-rooms"
+                  >
+                    <Eye className="h-4 w-4 mr-2" />
+                    {showHotelRunnerRooms ? 'Hide Rooms' : 'View Available Rooms'}
+                  </Button>
+                  
+                  <Button
+                    onClick={() => importPropertiesMutation.mutate()}
+                    disabled={importPropertiesMutation.isPending}
+                    data-testid="button-import-properties"
+                  >
+                    <Download className="h-4 w-4 mr-2" />
+                    {importPropertiesMutation.isPending ? 'Importing...' : 'Import All Properties'}
+                  </Button>
+                </div>
+
+                {showHotelRunnerRooms && (
+                  <div className="border rounded-lg p-4">
+                    <h3 className="font-semibold mb-4">HotelRunner Rooms</h3>
+                    {isLoadingRooms ? (
+                      <div className="flex items-center space-x-2">
+                        <RefreshCw className="h-4 w-4 animate-spin" />
+                        <span>Loading rooms...</span>
+                      </div>
+                    ) : hotelRunnerRooms?.rooms?.length ? (
+                      <div className="space-y-2">
+                        {hotelRunnerRooms.rooms.map((room: any) => (
+                          <div key={room.rate_code} className="flex items-center justify-between p-3 border rounded">
+                            <div>
+                              <p className="font-medium" data-testid={`text-room-name-${room.rate_code}`}>{room.name}</p>
+                              <p className="text-sm text-gray-500">
+                                Capacity: {room.room_capacity} | Code: {room.rate_code}
+                              </p>
+                              <div className="flex space-x-2 mt-1">
+                                {room.channel_codes.map((channel: string) => (
+                                  <Badge key={channel} variant="secondary" className="text-xs">
+                                    {channel}
+                                  </Badge>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <Badge variant={room.sell_online ? "default" : "secondary"}>
+                                {room.sell_online ? 'Active' : 'Inactive'}
+                              </Badge>
+                              {room.is_master && (
+                                <Badge variant="outline" className="ml-2">Master</Badge>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-gray-500">No rooms found or unable to connect to HotelRunner.</p>
+                    )}
                   </div>
                 )}
               </div>
@@ -462,8 +563,8 @@ export default function Integrations() {
                               <p className="font-medium">{property?.name}</p>
                               <p className="text-sm text-gray-500">ID: {integration.externalPropertyId}</p>
                             </div>
-                            <Badge className={getStatusColor(integration.isActive, integration.lastSyncAt || undefined)}>
-                              {getStatusText(integration.isActive, integration.lastSyncAt || undefined)}
+                            <Badge className={getStatusColor(integration.isActive ?? false, integration.lastSyncAt || undefined)}>
+                              {getStatusText(integration.isActive ?? false, integration.lastSyncAt || undefined)}
                             </Badge>
                           </div>
                         </div>
@@ -508,8 +609,8 @@ export default function Integrations() {
                               <p className="font-medium">{property?.name}</p>
                               <p className="text-sm text-gray-500">ID: {integration.externalPropertyId}</p>
                             </div>
-                            <Badge className={getStatusColor(integration.isActive, integration.lastSyncAt || undefined)}>
-                              {getStatusText(integration.isActive, integration.lastSyncAt || undefined)}
+                            <Badge className={getStatusColor(integration.isActive ?? false, integration.lastSyncAt || undefined)}>
+                              {getStatusText(integration.isActive ?? false, integration.lastSyncAt || undefined)}
                             </Badge>
                           </div>
                         </div>
@@ -554,8 +655,8 @@ export default function Integrations() {
                               <p className="font-medium">{property?.name}</p>
                               <p className="text-sm text-gray-500">ID: {integration.externalPropertyId}</p>
                             </div>
-                            <Badge className={getStatusColor(integration.isActive, integration.lastSyncAt || undefined)}>
-                              {getStatusText(integration.isActive, integration.lastSyncAt || undefined)}
+                            <Badge className={getStatusColor(integration.isActive ?? false, integration.lastSyncAt || undefined)}>
+                              {getStatusText(integration.isActive ?? false, integration.lastSyncAt || undefined)}
                             </Badge>
                           </div>
                         </div>

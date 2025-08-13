@@ -5,13 +5,9 @@ import { storage } from "./storage";
 import { insertBookingSchema, insertPropertySchema, insertMessageSchema, insertUserSchema } from "@shared/schema";
 import { z } from "zod";
 
-if (!process.env.STRIPE_SECRET_KEY) {
-  throw new Error('Missing required Stripe secret: STRIPE_SECRET_KEY');
-}
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
+const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY, {
   apiVersion: "2025-06-30.basil",
-});
+}) : null;
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Dashboard stats
@@ -192,6 +188,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Stripe payment intent creation
   app.post("/api/create-payment-intent", async (req, res) => {
     try {
+      if (!stripe) {
+        return res.status(500).json({ message: "Stripe is not configured" });
+      }
       const { amount, bookingId } = req.body;
       const paymentIntent = await stripe.paymentIntents.create({
         amount: Math.round(amount * 100), // Convert to cents
@@ -226,6 +225,114 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(analytics);
     } catch (error: any) {
       res.status(500).json({ message: "Error fetching analytics: " + error.message });
+    }
+  });
+
+  // HotelRunner integration routes
+  app.get("/api/hotelrunner/rooms", async (req, res) => {
+    try {
+      if (!process.env.HOTELRUNNER_TOKEN || !process.env.HOTELRUNNER_HR_ID) {
+        return res.status(400).json({ message: "HotelRunner credentials not configured" });
+      }
+
+      const response = await fetch(
+        `https://app.hotelrunner.com/api/v2/apps/rooms?token=${process.env.HOTELRUNNER_TOKEN}&hr_id=${process.env.HOTELRUNNER_HR_ID}`,
+        {
+          method: 'GET',
+          headers: {
+            'cache-control': 'no-cache',
+          }
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(`HotelRunner API error: ${response.status} ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      res.json(data);
+    } catch (error: any) {
+      res.status(500).json({ message: "Error fetching HotelRunner rooms: " + error.message });
+    }
+  });
+
+  app.post("/api/hotelrunner/import-properties", async (req, res) => {
+    try {
+      if (!process.env.HOTELRUNNER_TOKEN || !process.env.HOTELRUNNER_HR_ID) {
+        return res.status(400).json({ message: "HotelRunner credentials not configured" });
+      }
+
+      // Fetch rooms from HotelRunner
+      const response = await fetch(
+        `https://app.hotelrunner.com/api/v2/apps/rooms?token=${process.env.HOTELRUNNER_TOKEN}&hr_id=${process.env.HOTELRUNNER_HR_ID}`,
+        {
+          method: 'GET',
+          headers: {
+            'cache-control': 'no-cache',
+          }
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(`HotelRunner API error: ${response.status} ${response.statusText}`);
+      }
+
+      const hotelRunnerData = await response.json();
+      const importedProperties = [];
+
+      // Convert HotelRunner rooms to CloudStay properties
+      for (const room of hotelRunnerData.rooms) {
+        // Skip non-master rooms and rooms that are not for online sale
+        if (room.is_master || !room.sell_online) continue;
+
+        const propertyData = {
+          name: room.name,
+          address: `Property ${room.rate_code}`, // HotelRunner doesn't provide address in room data
+          description: room.description || '',
+          type: 'room', // Default type
+          bedrooms: 1, // Default, could be enhanced with more room data
+          bathrooms: 1, // Default, could be enhanced with more room data
+          maxGuests: room.room_capacity,
+          basePrice: "100.00", // Default price, would need pricing API to get actual prices
+          cleaningFee: "0.00",
+          ownerId: 1, // Would need to be set to actual user ID
+          images: JSON.stringify([]), // No images in room list API
+          amenities: JSON.stringify([]), // No amenities in room list API
+          isActive: room.sell_online,
+          // Store HotelRunner specific data
+          bookingComId: room.channel_codes.includes('bookingcom') ? room.rate_code : null,
+          vrboId: room.channel_codes.includes('vrbo') ? room.rate_code : null,
+          airbnbId: room.channel_codes.includes('airbnb') ? room.rate_code : null,
+        };
+
+        // Check if property already exists by looking for HotelRunner rate_code in external IDs
+        const existingProperty = await storage.getPropertyByExternalId(room.rate_code);
+        
+        if (!existingProperty) {
+          const property = await storage.createProperty(propertyData);
+          importedProperties.push({
+            ...property,
+            hotelRunnerCode: room.rate_code,
+            imported: true
+          });
+        } else {
+          importedProperties.push({
+            ...existingProperty,
+            hotelRunnerCode: room.rate_code,
+            imported: false,
+            message: 'Already exists'
+          });
+        }
+      }
+
+      res.json({
+        success: true,
+        imported: importedProperties.filter(p => p.imported).length,
+        skipped: importedProperties.filter(p => !p.imported).length,
+        properties: importedProperties
+      });
+    } catch (error: any) {
+      res.status(500).json({ message: "Error importing HotelRunner properties: " + error.message });
     }
   });
 

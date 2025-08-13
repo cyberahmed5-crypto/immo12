@@ -6,7 +6,7 @@ import {
   type Analytics, type InsertAnalytics
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc, and, gte, lte, count, sum, avg } from "drizzle-orm";
+import { eq, desc, and, gte, lte, count, sum, avg, or } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -20,6 +20,7 @@ export interface IStorage {
   getAllProperties(): Promise<Property[]>;
   getProperty(id: number): Promise<Property | undefined>;
   getPropertiesByOwner(ownerId: number): Promise<Property[]>;
+  getPropertyByExternalId(externalId: string): Promise<Property | undefined>;
   createProperty(property: InsertProperty): Promise<Property>;
   updateProperty(id: number, property: Partial<InsertProperty>): Promise<Property>;
 
@@ -114,6 +115,17 @@ export class DatabaseStorage implements IStorage {
 
   async getPropertiesByOwner(ownerId: number): Promise<Property[]> {
     return await db.select().from(properties).where(eq(properties.ownerId, ownerId));
+  }
+
+  async getPropertyByExternalId(externalId: string): Promise<Property | undefined> {
+    const [property] = await db.select().from(properties).where(
+      or(
+        eq(properties.airbnbId, externalId),
+        eq(properties.bookingComId, externalId),
+        eq(properties.vrboId, externalId)
+      )
+    );
+    return property || undefined;
   }
 
   async createProperty(property: InsertProperty): Promise<Property> {

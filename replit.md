@@ -25,10 +25,10 @@ Preferred communication style: Simple, everyday language.
 - **Middleware**: Express middleware for logging, error handling, and request parsing
 
 ### Database Architecture
-- **Database**: SQLite with better-sqlite3 for local development and portability
+- **Database**: PostgreSQL for production-ready data management
 - **ORM**: Drizzle ORM for type-safe database operations
 - **Schema Management**: Drizzle Kit for migrations and schema management
-- **Connection**: Native SQLite connection via better-sqlite3 driver
+- **Connection**: PostgreSQL connection via pg driver with connection pooling
 
 ## Key Components
 
@@ -74,7 +74,7 @@ Preferred communication style: Simple, everyday language.
 ## External Dependencies
 
 ### Core Dependencies
-- **better-sqlite3**: Fast SQLite3 bindings for Node.js
+- **pg**: PostgreSQL client for Node.js
 - **drizzle-orm**: Database ORM and query builder
 - **@tanstack/react-query**: Server state management
 - **@stripe/stripe-js**: Payment processing integration
@@ -88,7 +88,7 @@ Preferred communication style: Simple, everyday language.
 - **vite**: Frontend build tool and development server
 
 ### Optional Integrations
-- **@types/better-sqlite3**: TypeScript definitions for SQLite
+- **@types/pg**: TypeScript definitions for PostgreSQL
 - **ws**: WebSocket support for real-time features
 - Various date/time utilities and form libraries
 
@@ -105,15 +105,15 @@ Preferred communication style: Simple, everyday language.
 3. **Database**: Drizzle migrations applied via `db:push` command
 
 ### Environment Configuration
-- Local SQLite database file (cloudstay.db)
+- PostgreSQL database connection via DATABASE_URL environment variable
 - Stripe secret key for payment processing
 - Environment-specific configurations for development vs production
 
 ### Hosting Considerations
 - Designed for deployment on platforms supporting Node.js
 - Static assets served from Express in production
-- Self-contained SQLite database for portability
-- No external database dependencies required
+- PostgreSQL database for scalable data storage
+- Environment variables required for database connection
 
 ## Architecture Benefits
 
